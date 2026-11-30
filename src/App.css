@@ -96,7 +96,10 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 .wa-voicebar { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; padding: 8px 8px 12px; gap: 6px; }
 .wa-voicecenter { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.wa-bigmic { width: 68px; height: 68px; border: 0; border-radius: 50%; background: var(--wa); color: #fff; display: grid; place-items: center;
+.wa-micwrap { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; }
+.wa-micwave { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; gap: 4px; height: 60px; width: 232px; pointer-events: none; z-index: 1; }
+.wa-micwave-bar { width: 4px; border-radius: 999px; background: #e53935; transition: height 45ms linear, opacity 80ms linear; }
+.wa-bigmic { position: relative; z-index: 2; width: 68px; height: 68px; border: 0; border-radius: 50%; background: var(--wa); color: #fff; display: grid; place-items: center;
   touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 6px 14px -6px rgba(0, 80, 60, .6); }
 .wa-bigmic.wa-mic-on { background: #e53935; transform: scale(1.1); }
 .wa-voicehint { font-size: 12px; color: #54656f; text-align: center; min-height: 16px; white-space: pre; }

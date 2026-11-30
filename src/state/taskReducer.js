@@ -7,7 +7,6 @@ import { toDevanagari } from '../engine/speechEngine.js';
 
 export const HIGH_CASH = 2000;               // ≥ this needs a spoken "haan" from the worker
 const SESSION_MS = 24 * 60 * 60 * 1000;      // WhatsApp free service window
-const DEFAULT_DUE_MS = 2 * 60 * 60 * 1000;   // shorthand tasks: due in 2 hours
 const STORAGE_KEY = 'bolkaam:v1';
 
 export const ACTIONS = {
@@ -47,14 +46,19 @@ const workerById = (s, id) => s.workers.find((w) => w.id === id);
 const remainingCash = (t) => Math.max(0, (t.cashDue || 0) - (t.collected || 0));
 const OPEN = ['pending', 'overdue', 'delayed', 'partial', 'awaiting_cash', 'blocked'];
 
+function isValidMs(ms) {
+  return typeof ms === 'number' && Number.isFinite(ms) && !Number.isNaN(new Date(ms).getTime());
+}
+
 function dueToMs(due, now) {
+  if (!isValidMs(now)) return null;
   if (!due || due.hour === null || due.hour === undefined) {
-    if (due && due.dayOffset) { const d = new Date(now); d.setDate(d.getDate() + due.dayOffset); d.setHours(11, 0, 0, 0); return d.getTime(); }
-    const d = new Date(now + DEFAULT_DUE_MS); d.setMinutes(d.getMinutes() > 0 ? 60 : 0, 0, 0); // round up to the hour
-    // no shop task at night: anything past 8 PM (or next day) → tomorrow 11 AM
-    const late = d.getHours() >= 20 || d.getHours() < 8 || d.getDate() !== new Date(now).getDate();
-    if (late) { const t = new Date(now); if (t.getHours() >= 8) t.setDate(t.getDate() + 1); t.setHours(11, 0, 0, 0); return t.getTime(); }
-    return d.getTime();
+    if (due && due.dayOffset) {
+      const d = new Date(now);
+      d.setDate(d.getDate() + due.dayOffset);
+      return d.getTime();
+    }
+    return now;
   }
   const d = new Date(now);
   d.setDate(d.getDate() + (due.dayOffset || 0));
@@ -63,6 +67,7 @@ function dueToMs(due, now) {
   return d.getTime();
 }
 function msToText(ms, now) {
+  if (!isValidMs(ms) || !isValidMs(now)) return '';
   const a = new Date(now), b = new Date(ms);
   const dayOffset = Math.round((new Date(b).setHours(0, 0, 0, 0) - new Date(a).setHours(0, 0, 0, 0)) / 864e5);
   return dueToText({ dayOffset, hour: b.getHours(), minute: b.getMinutes() });
@@ -87,7 +92,10 @@ function echoDraft(d, now) {
   const parts = [d.worker?.name || '?'];
   if (d.customer) parts.push(d.customer);
   if (d.description && !['Delivery + cash', 'Cash collection', 'Kaam', 'Delivery'].includes(d.description)) parts.push(imperative(d.description.replace(/^(Delivery|Pickup): /, '')));
-  if (d.dueSaid !== false) parts.push(msToText(d.dueMs, now));
+  if (d.dueSaid !== false) {
+    const whenText = msToText(d.dueMs, now);
+    if (whenText) parts.push(whenText);
+  }
   if (d.amount) parts.push(`${formatINR(d.amount)} cash`);
   return `${parts.join(', ')}. ${['Sahi hai?', 'Theek hai na?', 'Bhej doon?'][(d.raw || '').length % 3]}`;
 }
@@ -99,7 +107,10 @@ function workerTaskText(t, now) {
   if (t.customer) bits.push(bringing ? `${t.customer} se` : `${t.customer} ke yahan`);
   const said = t.dueSaid !== false;
   if (t.description && !['Delivery + cash', 'Cash collection', 'Kaam', 'Delivery'].includes(t.description)) bits.push(imperative(t.description.replace(/^(Delivery|Pickup): /, '')) + (said ? ',' : '.'));
-  if (said) bits.push(msToText(t.due, now) + ' tak.');
+  if (said) {
+    const whenText = msToText(t.due, now);
+    if (whenText) bits.push(whenText + ' tak.');
+  }
   if (t.cashDue) bits.push(`${formatINR(t.cashDue)} cash lena hai.`);
   return bits.join(' ');
 }
@@ -305,8 +316,9 @@ function echoMulti(list, now) {
     if (x.amount) bits.push(formatINR(x.amount));
     return bits.join(', ');
   };
-  const sameDue = list.every((x) => x.dueMs === list[0].dueMs);
-  return `${list.length} kaam: ${list.map(part).join('; ')}${sameDue && list[0].dueSaid !== false ? `; ${msToText(list[0].dueMs, now)} tak` : ''}. Sahi hai?`;
+  const sameDue = list[0].dueMs !== null && list.every((x) => x.dueMs === list[0].dueMs);
+  const whenText = sameDue && list[0].dueSaid !== false ? msToText(list[0].dueMs, now) : '';
+  return `${list.length} kaam: ${list.map(part).join('; ')}${whenText ? `; ${whenText} tak` : ''}. Sahi hai?`;
 }
 
 // "saman lana", "maal dena", "jao" — a person would ask what / where before sending this.
@@ -615,9 +627,10 @@ function runScheduled(s, now) {
 }
 
 function runDeadlines(s, now) {
+  if (!isValidMs(now)) return;
   runScheduled(s, now);
   s.tasks.forEach((t) => {
-    if (!['pending', 'delayed', 'partial'].includes(t.status) || t.nudged || t.due > now) return;
+    if (!['pending', 'delayed', 'partial'].includes(t.status) || t.nudged || !isValidMs(t.due) || t.due > now) return;
     t.nudged = true;
     if (t.status !== 'partial') t.status = 'overdue';
     t.history.push({ at: now, event: 'nudge' });
@@ -681,14 +694,15 @@ function coreReducer(state, action) {
   }
   if (typeof action.text === 'string' && action.text.length > 500) action = { ...action, text: action.text.slice(0, 500) };
   const s = clone(state);
-  const now = (action.now ?? Date.now()) + s.simOffsetMs;
+  const rawNow = action.now === undefined ? Date.now() : action.now;
+  const now = isValidMs(rawNow) ? rawNow + s.simOffsetMs : NaN;
   switch (action.type) {
     case ACTIONS.OWNER_UTTERANCE: onOwner(s, { ...action, now }); break;
     case ACTIONS.WORKER_UTTERANCE: onWorker(s, { ...action, now }); break;
     case ACTIONS.ADVANCE_TIME: {
       let ms = action.ms || 0;
       if (action.toNextDue) {
-        const next = [...s.tasks.filter((t) => ['pending', 'delayed', 'partial'].includes(t.status) && !t.nudged).map((t) => t.due), ...s.scheduled.map((x) => x.at)].sort((a, b) => a - b)[0];
+        const next = [...s.tasks.filter((t) => ['pending', 'delayed', 'partial'].includes(t.status) && !t.nudged && isValidMs(t.due)).map((t) => t.due), ...s.scheduled.map((x) => x.at)].sort((a, b) => a - b)[0];
         if (next) ms = Math.max(0, next - now) + 60 * 1000;
       }
       s.simOffsetMs += ms;

@@ -1,4 +1,43 @@
-﻿node_modules
+node_modules
 dist
 .env
 *.log
+
+# Environment files (keep .env.example)
+.env.*
+!.env.example
+
+# Build & cache directories
+.vite/
+.cache/
+coverage/
+
+# Private keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+
+# Local database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Temporary & OS files
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# IDE personal / machine-specific files (preserve shared config)
+.vscode/*.local
+.vscode/.env
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/shelf/
