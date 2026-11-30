@@ -1,0 +1,7 @@
+services:
+  bolkaam:
+    build: .
+    container_name: bolkaam
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
