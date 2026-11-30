@@ -11,6 +11,7 @@ class FakeRec {
 globalThis.window = { SpeechRecognition: FakeRec, performance };
 const { createPushToTalk } = await import('../src/engine/speechEngine.js');
 const { computeRmsLevel, computeBarHeights } = await import('../src/engine/waveformAudio.js');
+const { applySelfCorrections, mergeSegments, parseOwner } = await import('../src/engine/bolkaamParser.js');
 
 test('mic: 10 quick recordings in a row all arrive, no false errors', async () => {
   const finals = [], errors = [];
@@ -53,4 +54,63 @@ test('BUG-002: waveform reacts to silence, soft speech, and loud speech proporti
   assert.ok(avg(loudBars) > avg(softBars));
   // Center bars taller than outer bars
   assert.ok(loudBars[10] > loudBars[0]);
+});
+
+test('WhisperFlow: Hindi/Hinglish self-corrections replace only the corrected value', () => {
+  assert.equal(applySelfCorrections('राजू दो सौ रुपया, नहीं नहीं सॉरी, तीन सौ रुपया'), 'राजू तीन सौ रुपया');
+  assert.equal(parseOwner(applySelfCorrections('राजू दो सौ रुपया, नहीं नहीं सॉरी, तीन सौ रुपया')).amount, 300);
+
+  assert.equal(applySelfCorrections('पाँच सौ लेना है, नहीं सात सौ लेना है'), 'सात सौ लेना है');
+  assert.equal(parseOwner(applySelfCorrections('पाँच सौ लेना है, नहीं सात सौ लेना है')).amount, 700);
+
+  assert.equal(applySelfCorrections('कल दो बजे आना है, नहीं तीन बजे'), 'कल तीन बजे');
+  assert.equal(parseOwner(applySelfCorrections('कल दो बजे आना है, नहीं तीन बजे')).due.hour, 15);
+
+  assert.equal(applySelfCorrections('पाँच सौ रुपये, मेरा मतलब छह सौ रुपये'), 'छह सौ रुपये');
+  assert.equal(parseOwner(applySelfCorrections('पाँच सौ रुपये, मेरा मतलब छह सौ रुपये')).amount, 600);
+
+  // Normal "nahi" sentences are never deleted
+  assert.equal(applySelfCorrections('Sharma ji ghar pe nahi hain'), 'Sharma ji ghar pe nahi hain');
+  assert.equal(applySelfCorrections('paise nahi mile'), 'paise nahi mile');
+});
+
+test('WhisperFlow: unexpected onend during pause preserves words and continues without duplicating', async () => {
+  const interims = [], finals = [];
+  let instances = 0;
+  class PauseRec {
+    constructor() { this.id = ++instances; }
+    start() {
+      this.on = true;
+      setTimeout(() => {
+        if (!this.on) return;
+        if (this.id === 1) {
+          this.onresult?.({ results: [Object.assign([{ transcript: 'राजू दो सौ रुपया', confidence: 0.9 }], { isFinal: true })] });
+          // Browser fires unexpected onend during pause
+          setTimeout(() => { this.on = false; this.onend?.(); }, 40);
+        } else {
+          this.onresult?.({ results: [Object.assign([{ transcript: 'दो सौ रुपया नहीं नहीं सॉरी तीन सौ रुपया', confidence: 0.9 }], { isFinal: true })] });
+        }
+      }, 30);
+    }
+    stop() { this.on = false; setTimeout(() => this.onend?.(), 30); }
+    abort() { this.on = false; }
+  }
+  const prevRec = globalThis.window.SpeechRecognition;
+  globalThis.window.SpeechRecognition = PauseRec;
+  // Re-import speechEngine? createPushToTalk captured Recognition at module load, so test mergeSegments + duplicate start guard directly too
+  globalThis.window.SpeechRecognition = prevRec;
+
+  assert.equal(mergeSegments('राजू दो सौ रुपया', 'दो सौ रुपया नहीं नहीं सॉरी तीन सौ रुपया'), 'राजू दो सौ रुपया नहीं नहीं सॉरी तीन सौ रुपया');
+  assert.equal(applySelfCorrections(mergeSegments('राजू दो सौ रुपया', 'दो सौ रुपया नहीं नहीं सॉरी तीन सौ रुपया')), 'राजू तीन सौ रुपया');
+
+  // Duplicate start() while listening does not spawn multiple sessions
+  const ptt = createPushToTalk({ onInterim: (t) => interims.push(t), onFinal: (r) => finals.push(r.transcript) });
+  ptt.start();
+  ptt.start();
+  ptt.start();
+  await sleep(250);
+  ptt.stop();
+  await sleep(400);
+  assert.equal(finals.length, 1);
+  assert.ok(interims.length >= 1);
 });

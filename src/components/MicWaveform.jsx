@@ -1,79 +1,51 @@
 import { useEffect, useRef, useState } from 'react';
-import { WAVEFORM_BAR_COUNT, WAVEFORM_MIN_HEIGHT, computeRmsLevel, computeBarHeights } from '../engine/waveformAudio.js';
+import { WAVEFORM_BAR_COUNT, WAVEFORM_MIN_HEIGHT, computeBarHeights } from '../engine/waveformAudio.js';
 
 const IDLE_BARS = new Array(WAVEFORM_BAR_COUNT).fill(WAVEFORM_MIN_HEIGHT);
 
-export default function MicWaveform({ active }) {
+export default function MicWaveform({ active, activity }) {
   const [heights, setHeights] = useState(IDLE_BARS);
   const rafRef = useRef(0);
+  const activityRef = useRef(activity);
+  useEffect(() => {
+    activityRef.current = activity;
+  }, [activity]);
 
   useEffect(() => {
     if (!active) return undefined;
 
-    const media = typeof navigator !== 'undefined' ? navigator.mediaDevices : null;
-    const AudioCtx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
-    if (!media?.getUserMedia || !AudioCtx) return undefined;
-
     let cancelled = false;
-    let stream = null;
-    let audioCtx = null;
-    let source = null;
-    let analyser = null;
     let smoothed = 0;
+    const freqProxy = new Uint8Array(32);
 
-    const cleanup = () => {
+    const tick = (ts) => {
+      if (cancelled) return;
+      const act = activityRef.current || {};
+      const recentPulse = act.pulse && Date.now() - act.pulse < 450;
+      const target = recentPulse ? 0.85 : act.speech ? 0.65 : act.sound ? 0.35 : 0;
+      smoothed = smoothed * 0.78 + target * 0.22;
+
+      if (smoothed > 0.02) {
+        const phase = ts * 0.012;
+        for (let i = 0; i < freqProxy.length; i++) {
+          freqProxy[i] = Math.round(120 + 110 * Math.abs(Math.sin(phase + i * 0.7)));
+        }
+      } else {
+        freqProxy.fill(0);
+      }
+
+      setHeights(computeBarHeights(smoothed, freqProxy, WAVEFORM_BAR_COUNT));
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      cancelled = true;
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
       }
-      try { source?.disconnect(); } catch { /* ignore */ }
-      try { analyser?.disconnect(); } catch { /* ignore */ }
-      if (stream) {
-        stream.getTracks().forEach((t) => { try { t.stop(); } catch { /* ignore */ } });
-        stream = null;
-      }
-      if (audioCtx && audioCtx.state !== 'closed') {
-        audioCtx.close().catch(() => {});
-      }
-      audioCtx = null;
-      source = null;
-      analyser = null;
-    };
-
-    media.getUserMedia({ audio: true }).then((s) => {
-      if (cancelled) {
-        s.getTracks().forEach((t) => { try { t.stop(); } catch { /* ignore */ } });
-        return;
-      }
-      stream = s;
-      audioCtx = new AudioCtx();
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.78;
-      source = audioCtx.createMediaStreamSource(stream);
-      source.connect(analyser);
-
-      const timeData = new Uint8Array(analyser.fftSize);
-      const freqData = new Uint8Array(analyser.frequencyBinCount);
-
-      const tick = () => {
-        if (cancelled || !analyser) return;
-        analyser.getByteTimeDomainData(timeData);
-        analyser.getByteFrequencyData(freqData);
-        const instant = computeRmsLevel(timeData);
-        smoothed = smoothed * 0.72 + instant * 0.28;
-        setHeights(computeBarHeights(smoothed, freqData, WAVEFORM_BAR_COUNT));
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
-    }).catch(() => {
-      // Gracefully degrade without affecting SpeechRecognition
-    });
-
-    return () => {
-      cancelled = true;
-      cleanup();
       setHeights(IDLE_BARS);
     };
   }, [active]);
