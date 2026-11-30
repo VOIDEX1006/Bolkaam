@@ -12,7 +12,9 @@ const STATUS = {
   pending: ['chalu', 'ink-blue'], delayed: ['der se', 'ink-amber'], overdue: ['time nikla', 'ink-red'],
   partial: ['aadha mila', 'ink-red'], awaiting_cash: ['cash bataye', 'ink-amber'], blocked: ['ruka hai', 'ink-red'], done: ['ho gaya', 'ink-green'],
 };
-const desc = (t) => (['Kaam', 'Delivery + cash', 'Cash collection'].includes(t.description) ? (t.cashDue ? 'cash lena' : 'kaam') : t.description.replace(/^Delivery: /, ''));
+const bring = (x) => x.replace(/\b(lekar|leke|le) (aaye|aayega|aaega|aao)\b/g, '$1 aana').replace(/(लेकर|लेके|ले) (आएगा|आयेगा|आए|आये|आओ)(?=\s|$)/gu, '$1 आना');
+const desc = (t) => (!t.description || ['Kaam', 'Delivery + cash', 'Cash collection', 'Delivery'].includes(t.description) ? (t.cashDue ? 'cash lena' : 'kaam') : bring(t.description.replace(/^(Delivery|Pickup): /, '')));
+const time = (ms, said) => (said === false ? <span className="no-time" title="Maalik ne time nahi bataya">—</span> : when(ms));
 
 export default function Khata({ state, demoRunning }) {
   const m = selectSummary(state);
@@ -38,7 +40,7 @@ export default function Khata({ state, demoRunning }) {
                 const due = Math.max(0, t.cashDue - t.collected);
                 return (
                   <tr key={t.id} className={`row-${t.status}`}>
-                    <td>{when(t.due)}</td>
+                    <td>{time(t.due, t.dueSaid)}</td>
                     <td><b>{t.workerName}</b></td>
                     <td className="desc" title={`${t.customer ? t.customer + ', ' : ''}${desc(t)}`}>{t.customer ? <span className="cust">{t.customer}, </span> : null}{desc(t)}</td>
                     <td className={`num ${t.highCash ? 'big' : ''} ${t.status === 'done' ? 'settled' : ''}`}>{t.cashDue ? formatINR(t.cashDue) : '—'}</td>
@@ -49,9 +51,9 @@ export default function Khata({ state, demoRunning }) {
               })}
               {(d ? (d.multi || [d]) : []).map((x, i) => (
                 <tr key={`draft-${i}`} className="row-draft">
-                  <td>{when(x.dueMs)}</td>
-                  <td><b>{x.worker?.name || x.newWorker || '?'}</b></td>
-                  <td className="desc">{x.customer ? <span className="cust">{x.customer}, </span> : null}{x.description && !['Kaam', 'Delivery + cash'].includes(x.description) ? x.description.replace(/^(Delivery|Pickup): /, '') : (x.amount ? 'cash lena' : 'kaam')}</td>
+                  <td>{time(x.dueMs, x.dueSaid)}</td>
+                  <td><b>{x.worker?.name || x.newWorker || <span className="ink-amber">kisko?</span>}</b></td>
+                  <td className="desc">{x.customer ? <span className="cust">{x.customer}, </span> : null}{desc({ description: x.description, cashDue: x.amount })}</td>
                   <td className="num">{x.amount ? formatINR(x.amount) : '—'}</td>
                   <td />
                   <td>"haan" baaki</td>

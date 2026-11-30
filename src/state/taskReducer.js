@@ -619,6 +619,12 @@ function runDeadlines(s, now) {
   s.tasks.forEach((t) => {
     if (!['pending', 'delayed', 'partial'].includes(t.status) || t.nudged || t.due > now) return;
     t.nudged = true;
+    if (t.dueSaid === false && t.status === 'pending') {   // no deadline was given: a friendly check-in, not "late"
+      t.history.push({ at: now, event: 'checkin' });
+      s.lastAsked[t.workerId] = t.id;
+      say(s, t.workerId, `${t.workerName} bhai, ${t.customer ? t.customer + ' wala' : 'woh'} kaam kaisa chal raha hai? Ho gaya ho to bata dena.`, now, { kind: 'nudge', costTag: 'batched' });
+      return;
+    }
     if (t.status !== 'partial') t.status = 'overdue';
     t.history.push({ at: now, event: 'nudge' });
     const ask = t.status === 'partial'

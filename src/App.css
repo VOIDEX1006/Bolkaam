@@ -190,7 +190,13 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .khata { min-height: 420px; padding-left: 22px; }
   .khata-page::before { left: 44px; }
   .khata-head, .khata-total, .khata-jama { margin-left: 52px; padding-left: 0; }
-  .khata-table th:nth-child(3), .khata-table td:nth-child(3) { display: none; }
+  .khata-table th:nth-child(5), .khata-table td:nth-child(5) { display: none; }
+  .khata-table td { font-size: 13px; }
+  .khata-table th { font-size: 12px; white-space: nowrap; }
   .khata-total { grid-template-columns: repeat(2, auto); }
   .brand { flex-direction: column; gap: 4px; }
 }
+
+/* show the whole job: wrap the "Kahan, kya" cell instead of cutting it off */
+.khata-table td.desc { white-space: normal; overflow: visible; text-overflow: clip; height: auto; padding-top: 6px; padding-bottom: 6px; line-height: 1.3; }
+.no-time { color: #9a9aa8; }
