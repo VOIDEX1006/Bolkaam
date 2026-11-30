@@ -12,6 +12,7 @@ globalThis.window = { SpeechRecognition: FakeRec, performance };
 const { createPushToTalk } = await import('../src/engine/speechEngine.js');
 const { computeRmsLevel, computeBarHeights } = await import('../src/engine/waveformAudio.js');
 const { applySelfCorrections, mergeSegments, parseOwner } = await import('../src/engine/bolkaamParser.js');
+const { taskReducer, createInitialState, ACTIONS } = await import('../src/state/taskReducer.js');
 
 test('mic: 10 quick recordings in a row all arrive, no false errors', async () => {
   const finals = [], errors = [];
@@ -72,6 +73,27 @@ test('WhisperFlow: Hindi/Hinglish self-corrections replace only the corrected va
   // Normal "nahi" sentences are never deleted
   assert.equal(applySelfCorrections('Sharma ji ghar pe nahi hain'), 'Sharma ji ghar pe nahi hain');
   assert.equal(applySelfCorrections('paise nahi mile'), 'paise nahi mile');
+  assert.equal(applySelfCorrections('शर्मा जी घर पर नहीं हैं'), 'शर्मा जी घर पर नहीं हैं');
+
+  // Chained self-correction & Hinglish + Hindi mixed
+  assert.equal(applySelfCorrections('राजू दो सौ, नहीं तीन सौ, नहीं चार सौ'), 'राजू चार सौ');
+  assert.equal(applySelfCorrections('Raju शर्मा जी से 5000 cash लेना है, sorry 4500'), 'Raju शर्मा जी से 4500');
+
+  // Verify final structured job-card amounts reach taskReducer (not the superseded ₹200/₹500)
+  const now = new Date('2026-11-30T14:00:00+05:30').getTime();
+  for (const [spoken, expectedCash] of [
+    ['राजू दो सौ रुपया, नहीं नहीं सॉरी, तीन सौ रुपया', 300],
+    ['राजू पाँच सौ लेना है, नहीं सात सौ लेना है', 700],
+    ['राजू पाँच सौ रुपये, मेरा मतलब छह सौ रुपये', 600],
+    ['राजू दो सौ, नहीं तीन सौ, नहीं चार सौ', 400],
+    ['Raju शर्मा जी से 5000 cash लेना है, sorry 4500', 4500],
+  ]) {
+    let s = createInitialState();
+    s = taskReducer(s, { type: ACTIONS.OWNER_UTTERANCE, text: applySelfCorrections(spoken), now });
+    s = taskReducer(s, { type: ACTIONS.OWNER_UTTERANCE, text: 'haan', now });
+    assert.equal(s.tasks.length, 1);
+    assert.equal(s.tasks[0].cashDue, expectedCash);
+  }
 });
 
 test('WhisperFlow: unexpected onend during pause preserves words and continues without duplicating', async () => {
