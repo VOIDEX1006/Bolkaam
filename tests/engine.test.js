@@ -483,3 +483,23 @@ test('human: replies never invent example names', () => {
     assert.doesNotMatch(s.outbox[0].text, /Sharma|Gupta/, t);
   }
 });
+
+test('human: "X ko bolo ki Amit se paise lekar aaye" becomes a pickup job, not a bare message', () => {
+  let s = createInitialState(); const n = Date.now();
+  s = taskReducer(s, { type: ACTIONS.OWNER_UTTERANCE, text: 'सोनू को पैसे के लिए बोलो कि अमित से लेकर आएगा', now: n });
+  assert.match(s.outbox[0].text, /Sonu, अमित जी, पैसे लेकर आना/);
+  s = taskReducer(s, { type: ACTIONS.OWNER_UTTERANCE, text: 'haan', now: n });
+  assert.equal(s.tasks.length, 1);
+  assert.match(s.chats.sonu.at(-1).text, /अमित जी se पैसे लेकर आना/);
+});
+test('human: no deadline is read back when the owner never said one', () => {
+  const s = taskReducer(createInitialState(), { type: ACTIONS.OWNER_UTTERANCE, text: 'Sonu, Amit se paise lekar aana', now: Date.now() });
+  assert.doesNotMatch(s.outbox[0].text, /baje/);
+});
+
+test('human: help, thanks and a bare "kaam" get proper replies', () => {
+  const n = Date.now(); const o = (t) => taskReducer(createInitialState(), { type: ACTIONS.OWNER_UTTERANCE, text: t, now: n }).outbox[0].text;
+  assert.match(o('kya kya kar skte hai'), /karigaron ka kaam sambhalta/);
+  assert.match(o('dhanyawad'), /koi baat nahi/i);
+  assert.match(o('kaam'), /^Ji boliye/);
+});

@@ -2,7 +2,7 @@
 // Use with React: const [state, dispatch] = useReducer(taskReducer, undefined, () => loadState() ?? createInitialState())
 // After every dispatch, read state.outbox → render + speak those messages (it's cleared on the next action).
 
-import { parseOwner, parseWorker, DEFAULT_WORKERS, formatINR, dueToText, normalize, mentionsOwner, isQuestion, looksLikeName, splitByWorkers, isGreeting } from '../engine/bolkaamParser.js';
+import { parseOwner, parseWorker, DEFAULT_WORKERS, formatINR, dueToText, normalize, mentionsOwner, isQuestion, looksLikeName, splitByWorkers, isGreeting, isThanks } from '../engine/bolkaamParser.js';
 import { toDevanagari } from '../engine/speechEngine.js';
 
 export const HIGH_CASH = 2000;               // ≥ this needs a spoken "haan" from the worker
@@ -86,17 +86,20 @@ function heard(s, chat, from, text, now, meta = {}) {
 function echoDraft(d, now) {
   const parts = [d.worker?.name || '?'];
   if (d.customer) parts.push(d.customer);
-  if (d.description && !['Delivery + cash', 'Cash collection', 'Kaam', 'Delivery'].includes(d.description)) parts.push(d.description.replace(/^(Delivery|Pickup): /, ''));
-  parts.push(msToText(d.dueMs, now));
+  if (d.description && !['Delivery + cash', 'Cash collection', 'Kaam', 'Delivery'].includes(d.description)) parts.push(imperative(d.description.replace(/^(Delivery|Pickup): /, '')));
+  if (d.dueSaid !== false) parts.push(msToText(d.dueMs, now));
   if (d.amount) parts.push(`${formatINR(d.amount)} cash`);
   return `${parts.join(', ')}. ${['Sahi hai?', 'Theek hai na?', 'Bhej doon?'][(d.raw || '').length % 3]}`;
 }
+const imperative = (x) => (x || '').replace(/\b(lekar|leke|le) (aaye|aayega|aaega|aao|aaiye)\b/g, '$1 aana')
+  .replace(/(लेकर|लेके|ले) (आएगा|आयेगा|आए|आये|आओ|आइए)(?=\s|$)/gu, '$1 आना');
 function workerTaskText(t, now) {
   const bits = [`${t.workerName} bhai,`];
-  const bringing = /^Pickup/.test(t.description || '') || /\b(lana|lani|laana|le aana|le aao|uthana|लाना|ले आना)$/.test(t.description || '');
+  const bringing = /^Pickup/.test(t.description || '') || /(^|\s)(lana|lani|laana|lekar|leke|le aana|le aao|uthana|लाना|लानी|लेकर|लेके|ले आना)(\s|$)/.test(t.description || '');
   if (t.customer) bits.push(bringing ? `${t.customer} se` : `${t.customer} ke yahan`);
-  if (t.description && !['Delivery + cash', 'Cash collection', 'Kaam', 'Delivery'].includes(t.description)) bits.push(t.description.replace(/^(Delivery|Pickup): /, '') + ',');
-  bits.push(msToText(t.due, now) + ' tak.');
+  const said = t.dueSaid !== false;
+  if (t.description && !['Delivery + cash', 'Cash collection', 'Kaam', 'Delivery'].includes(t.description)) bits.push(imperative(t.description.replace(/^(Delivery|Pickup): /, '')) + (said ? ',' : '.'));
+  if (said) bits.push(msToText(t.due, now) + ' tak.');
   if (t.cashDue) bits.push(`${formatINR(t.cashDue)} cash lena hai.`);
   return bits.join(' ');
 }
@@ -137,7 +140,7 @@ function onOwner(s, { text, now, sttConfidence, latencyMs }) {
       return { worker: part.worker, customer: q.customer, amount: q.amount, description: q.description, items: q.items, due: q.due, shorthand: q.shorthand, raw: part.text };
     });
     const lastDue = drafts.at(-1).due;
-    drafts.forEach((x) => { if (!x.due && lastDue) x.due = lastDue; x.dueMs = dueToMs(x.due, now); delete x.due; });
+    drafts.forEach((x) => { if (!x.due && lastDue) x.due = lastDue; x.dueSaid = !!(x.due && (x.due.hour != null || x.due.dayOffset)); x.dueMs = dueToMs(x.due, now); delete x.due; });
     s.draft = { multi: drafts };
     return say(s, 'owner', echoMulti(drafts, now), now, { kind: 'confirm' });
   }
@@ -160,6 +163,10 @@ function onOwner(s, { text, now, sttConfidence, latencyMs }) {
     const at = dueToMs(p.due, now);
     s.scheduled.push({ id: nextId(s, 'sc'), chat: 'owner', text: `Yaad dilana tha: ${p.message}`, at, kind: 'reminder', to: 'aapko' });
     return say(s, 'owner', vary(s, [`Ji, ${msToText(at, now)} yaad dila dunga.`, `Pakka, ${msToText(at, now)} bata dunga.`]), now, { kind: 'ok' });
+  }
+  if (p.intent === 'thanks' && !d) return say(s, 'owner', vary(s, ['Ji, koi baat nahi! Aur kuch ho to boliye.', 'Ji, hamesha haazir. Aur koi kaam?']), now, { kind: 'ok' });
+  if (p.intent === 'help' && !d) {
+    return say(s, 'owner', 'Ji, main aapke karigaron ka kaam sambhalta hoon. Boliye kisko kya karna hai aur kitna cash lena hai, main unhe awaaz mein bata dunga. Unka jawab aur paise ka hisaab aapko sunaunga. Kabhi bhi puchiye "kya chal raha hai".', now, { kind: 'ok' });
   }
   if (p.intent === 'greet' && !d) {
     const h = new Date(now).getHours();
@@ -223,7 +230,7 @@ function onOwner(s, { text, now, sttConfidence, latencyMs }) {
     if (p.intent === 'correction' || (fieldsOnly && (p.worker || p.amount !== null || p.due))) {
       const nd = { ...d };
       if (p.amount !== null) nd.amount = p.amount;
-      if (p.due) nd.dueMs = dueToMs(p.due, now);
+      if (p.due) { nd.dueMs = dueToMs(p.due, now); nd.dueSaid = true; }
       if (p.worker) { nd.worker = p.worker; nd.workerSuggestion = null; }
       nd.corrected = true;
       s.draft = nd;
@@ -245,7 +252,7 @@ function onOwner(s, { text, now, sttConfidence, latencyMs }) {
   // new task draft
   if (d && d.worker) say(s, 'owner', `Pichla kaam (${d.worker.name}${d.customer ? ', ' + d.customer : ''}) abhi nahi bheja, naya le raha hoon.`, now, { kind: 'warn', speak: false });
   const draft = { worker: p.worker, workerSuggestion: p.workerSuggestion, newWorker: p.newWorker, customer: p.customer, amount: p.amount,
-    description: p.description, items: p.items, shorthand: p.shorthand, dueMs: dueToMs(p.due, now),
+    description: p.description, items: p.items, shorthand: p.shorthand, dueMs: dueToMs(p.due, now), dueSaid: !!(p.due && (p.due.hour != null || p.due.dayOffset)),
     corrected: !!p.amountCorrectedFrom, raw: text };
   s.draft = draft;
   if (!p.worker && p.workerSuggestion) return say(s, 'owner', `${p.workerSuggestion.name} kaha aapne, ya ${cap(p.workerSuggestion.heard)}?`, now, { kind: 'ask' });
@@ -264,7 +271,7 @@ function statusText(s, worker) {
   const done = ts.filter((t) => t.status === 'done');
   const open = ts.filter((t) => t.status !== 'done');
   const label = (t) => `${worker ? '' : t.workerName + ' '}${t.customer ? t.customer + ' wala' : ((t.description || 'kaam').replace(/^(Delivery|Pickup): /, ''))}${t.status === 'blocked' ? ' (ruka)' : t.status === 'partial' ? ` (${formatINR(Math.max(0, t.cashDue - t.collected))} baaki)` : t.status === 'overdue' ? ' (late)' : ''}`;
-  let out = !open.length ? `Sab ${done.length} kaam ho gaye.` : !done.length ? `Abhi koi kaam poora nahi hua, ${open.length === 1 ? 'ek kaam chal raha hai' : open.length + ' chal rahe hain'}:` : `${done.length} ho gaye, ${open.length} abhi baaki:`;
+  let out = !open.length ? (done.length === 1 ? "Jo kaam diya tha, ho gaya." : `Sab ${done.length} kaam ho gaye.`) : !done.length ? `Abhi koi kaam poora nahi hua, ${open.length === 1 ? 'ek kaam chal raha hai' : open.length + ' chal rahe hain'}:` : `${done.length} ho gaye, ${open.length} abhi baaki:`;
   if (open.length) out += ` ${open.slice(0, 3).map(label).join(', ')}${open.length > 3 ? ` aur ${open.length - 3}` : ''}.`;
   const cash = s.ledger.filter((l) => !worker || l.workerId === worker.id).reduce((a, l) => a + l.amount, 0);
   if (cash) out += ` ${formatINR(cash)} cash aaya.`;
@@ -299,7 +306,7 @@ function echoMulti(list, now) {
     return bits.join(', ');
   };
   const sameDue = list.every((x) => x.dueMs === list[0].dueMs);
-  return `${list.length} kaam: ${list.map(part).join('; ')}${sameDue ? `; ${msToText(list[0].dueMs, now)} tak` : ''}. Sahi hai?`;
+  return `${list.length} kaam: ${list.map(part).join('; ')}${sameDue && list[0].dueSaid !== false ? `; ${msToText(list[0].dueMs, now)} tak` : ''}. Sahi hai?`;
 }
 
 // "saman lana", "maal dena", "jao" — a person would ask what / where before sending this.
@@ -320,7 +327,7 @@ function mergeDetail(s, d, text, now) {
   const q = parseOwner(text, { workers: s.workers });
   if (q.customer) d.customer = q.customer;
   if (q.amount !== null) d.amount = q.amount;
-  if (q.due) d.dueMs = dueToMs(q.due, now);
+  if (q.due) { d.dueMs = dueToMs(q.due, now); d.dueSaid = true; }
   // the words that say WHAT: items, or the reply without the customer / time / fillers
   const custWord = q.customer ? normalize(q.customer).split(' ')[0] : null;
   const DROP = new Set(['ki', 'ka', 'ke', 'se', 'ko', 'dukaan', 'dukan', 'yahan', 'ghar', 'ji', 'की', 'का', 'के', 'से', 'को', 'दुकान', 'जी', 'yaha', ',',
@@ -339,7 +346,7 @@ function mergeDetail(s, d, text, now) {
 
 function createTask(s, d, now, { quiet = false } = {}) {
   const t = { id: nextId(s, 't'), workerId: d.worker.id, workerName: d.worker.name, customer: d.customer,
-    description: d.description, cashDue: d.amount || 0, collected: 0, due: d.dueMs, status: 'pending',
+    description: d.description, cashDue: d.amount || 0, collected: 0, due: d.dueMs, dueSaid: d.dueSaid !== false, status: 'pending',
     nudged: false, highCash: (d.amount || 0) >= HIGH_CASH, shorthand: d.shorthand, createdAt: now,
     history: [{ at: now, event: 'created', by: 'owner' }] };
   s.tasks.push(t);
@@ -392,6 +399,7 @@ function onWorker(s, { workerId, text, now, sttConfidence, latencyMs }) {
   }
 
   const open = openTasksOf(s, workerId);
+  if (isThanks(text) && !s.pendingCash[workerId]) return say(s, workerId, `Koi baat nahi ${w.name} bhai!`, now, { kind: 'ok' });
   if (isGreeting(text)) {
     const ramram = /ram ram|राम राम/.test(normalize(text));
     return say(s, workerId, `${ramram ? 'Ram Ram' : 'Namaste'} ${w.name} bhai! ${open.length ? `Aapke ${open.length} kaam baaki hain.` : 'Abhi koi kaam nahi hai, aayega to bataunga.'}`, now, { kind: 'ok' });

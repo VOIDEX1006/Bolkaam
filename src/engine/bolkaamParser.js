@@ -73,7 +73,8 @@ const ACT_DELIVER = normList(['deliver', 'delivery', 'डिलीवर', 'ड�
   'de aana', 'de ana', 'दे आना', 'bhejna', 'भेजना', 'maal', 'माल', 'saman', 'samaan', 'सामान', 'chhodna', 'छोड़ना']);
 const ACT_COLLECT = normList(['lena', 'le lena', 'लेना', 'ले लेना', 'collect', 'vasool', 'vasul', 'वसूल', 'le aana', 'ले आना', 'payment', 'पेमेंट']);
 const ACT_PICKUP = normList(['uthana', 'उठाना', 'pickup', 'pick up', 'lana', 'laana', 'lani', 'laani', 'lane', 'laane', 'le aani', 'le aana', 'leke aana', 'le ke aana',
-  'लाना', 'लानी', 'लाने', 'ले आना', 'ले आनी', 'उठानी']);
+  'लाना', 'लानी', 'लाने', 'ले आना', 'ले आनी', 'उठानी', 'lekar aana', 'leke aana', 'lekar aao', 'lekar aaye', 'lekar aayega', 'lekar aaega',
+  'le aaye', 'le aayega', 'le aaega', 'लेकर आना', 'लेके आना', 'लेकर आओ', 'लेकर आए', 'लेकर आये', 'लेकर आएगा', 'लेकर आयेगा', 'ले आए', 'ले आएगा', 'ले आयेगा']);
 
 // Worker-reply vocab
 const W_NEGATED_OK = normList(['koi dikkat nahi', 'कोई दिक्कत नहीं', 'no problem', 'koi problem nahi', 'कोई प्रॉब्लम नहीं', 'sab theek', 'सब ठीक']);
@@ -255,6 +256,16 @@ function findCustomer(norm, workers) {
     if (nm && !CUSTOMER_STOP.has(nm) && !workerAliases.has(nm) && !notName.has(nm) && !UNITS[nm] && !MULT[nm]) {
       return /^[a-z]/.test(nm) ? nm[0].toUpperCase() + nm.slice(1) + ' ji' : `${nm} जी`;
     }
+    const PLACE = new Set(normList(['market', 'bazaar', 'bazar', 'mandi', 'godown', 'dukaan', 'dukan', 'shop', 'ghar', 'yahan', 'wahan', 'udhar', 'idhar',
+      'bank', 'store', 'paise', 'paisa', 'saman', 'samaan', 'kaam', 'unse', 'usse', 'kahan', 'kisi', 'sab', 'aaj', 'kal', 'pehle', 'baad', 'subah', 'shaam',
+      'मार्केट', 'बाजार', 'बाज़ार', 'मंडी', 'गोदाम', 'दुकान', 'घर', 'यहां', 'वहां', 'बैंक', 'पैसे', 'पैसा', 'सामान', 'काम', 'आज', 'कल', 'सुबह', 'शाम', 'कहां', 'कहाँ']));
+    const pad = ` ${norm} `;
+    const bringing = has(pad, ACT_PICKUP) || has(pad, ACT_COLLECT) || /(lekar|leke|लेकर|लेके)/.test(norm);
+    const m3 = bringing && norm.match(/(?:^|\s)([a-zऀ-ॿ]+)\s+(?:se|से)(?=\s|$)/u);
+    const n3 = m3 && m3[1];
+    if (n3 && n3.length > 1 && !CUSTOMER_STOP.has(n3) && !workerAliases.has(n3) && !notName.has(n3) && !PLACE.has(n3) && !UNITS[n3] && !MULT[n3]) {
+      return /^[a-z]/.test(n3) ? n3[0].toUpperCase() + n3.slice(1) + ' ji' : `${n3} जी`;
+    }
     return null;
   }
   let pick = hits[0];
@@ -363,6 +374,16 @@ export function isGreeting(text) {
   const n = normalize(text); const t = n.split(' ').filter(Boolean);
   return t.length > 0 && t.length <= 5 && GREET.some((g) => ` ${n} `.includes(` ${g} `));
 }
+const THANKS = normList(['dhanyawad', 'dhanyavad', 'dhanyabad', 'shukriya', 'thanks', 'thank you', 'thankyou', 'thank u', 'thnx', 'thx', 'badhiya', 'bahut badhiya',
+  'mast', 'shabaash', 'shabash', 'धन्यवाद', 'शुक्रिया', 'थैंक यू', 'थैंक्स', 'बढ़िया', 'बहुत बढ़िया', 'शाबाश']);
+export function isThanks(text) {
+  const n = normalize(text); const t = n.split(' ').filter(Boolean);
+  return t.length > 0 && t.length <= 5 && THANKS.some((g) => ` ${n} `.includes(` ${g} `));
+}
+const HELP = normList(['kya kya kar', 'kya kar sakte', 'kya kar skte', 'kya kar sakta', 'kya kar skta', 'kya karta hai', 'kya karte ho', 'kaise use', 'kaise chalate',
+  'kaise chalana', 'kaise kaam karta', 'help', 'madad', 'kya kya hota', 'kya kya ho sakta', 'tum kaun', 'aap kaun', 'kaun ho', 'kya hai ye', 'ye kya hai',
+  'क्या क्या कर', 'क्या कर सकते', 'क्या कर सकता', 'कैसे चलाते', 'कैसे चलाना', 'कैसे इस्तेमाल', 'मदद', 'हेल्प', 'तुम कौन', 'आप कौन', 'ये क्या है']);
+export function isHelp(text) { const n = ` ${normalize(text)} `; return HELP.some((g) => n.includes(` ${g} `) || n.includes(` ${g}`)); }
 const STATUS_Q = normList(['ho gaya', 'ho gya', 'hogya', 'hogaya', 'hua kya', 'hua', 'ho gaya kya', 'kya hua', 'kahan tak', 'kitna cash', 'kitna aaya',
   'kitna mila', 'kya chal raha', 'kya scene', 'kaisa chal raha', 'sab theek', 'hisaab', 'hisab', 'status', 'update', 'kaam ka kya', 'हो गया', 'हुआ', 'क्या हुआ', 'कितना कैश', 'कितना आया', 'हिसाब', 'अपडेट']);
 const START_Q = normList(['kaam dena hai', 'kaam dena', 'naya kaam', 'task dena hai', 'kaam deni hai', 'ek kaam hai', 'काम देना है', 'काम देना', 'नया काम']);
@@ -394,6 +415,9 @@ export function parseOwner(text, { workers = DEFAULT_WORKERS } = {}) {
     due: null, description: null, items: null, shorthand: false, missing: [], confidence: 0 };
   if (norm.replace(/[^a-z0-9ऀ-ॿ]/g, '').length < 2) return { ...base, intent: 'unclear' };
   if (isGreeting(raw)) return { ...base, intent: 'greet', confidence: 0.95 };
+  if (isThanks(raw)) return { ...base, intent: 'thanks', confidence: 0.95 };
+  if (isHelp(raw)) return { ...base, intent: 'help', confidence: 0.9 };
+  if (/^(kaam|kam|काम|kaam hai|काम है|naya kaam|ek kaam)$/.test(norm.trim())) return { ...base, intent: 'start', confidence: 0.9 };
   if (isYes(raw)) return { ...base, intent: 'yes', confidence: 0.95 };
   if (isNo(raw)) return { ...base, intent: 'no', confidence: 0.9 };
 
@@ -435,6 +459,17 @@ export function parseOwner(text, { workers = DEFAULT_WORKERS } = {}) {
   const PAY_WORKER = normList(['advance', 'एडवांस', 'tankhwah', 'tankha', 'salary', 'pagaar', 'pagar', 'तनख्वाह', 'तनखा', 'सैलरी', 'पगार', 'kharcha', 'खर्चा']);
   if (worker && has(padded, PAY_WORKER) && !customer) {
     return { ...base, intent: 'relay', worker, message: `${amount !== null ? formatINR(amount) + ' ' : ''}${leftoverTask(tokens, nums, workers, null) || 'advance'}`.trim(), confidence: 0.85 };
+  }
+  const TASKY = normList(['lekar', 'leke', 'le kar', 'paise', 'paisa', 'cash', 'लेकर', 'लेके', 'पैसे', 'पैसा', 'कैश']);
+  if (relay && worker && !arguments[1]?.noRetask) {
+    const rp = ` ${normalize(relay)} `;
+    if (has(rp, ACT_PICKUP) || has(rp, ACT_COLLECT) || has(rp, ACT_DELIVER) || has(rp, TASKY) || has(padded, TASKY)) {
+      const SAYWORDS = new Set(normList(['ko', 'bolo', 'bol', 'bolna', 'bol do', 'batao', 'bata', 'do', 'kaho', 'keh', 'kehna', 'ki', 'ke', 'liye', 'lie',
+        'को', 'बोलो', 'बोल', 'बोलना', 'बताओ', 'बता', 'दो', 'कहो', 'कह', 'कि', 'के', 'लिए']));
+      const stripped = tokens.filter((t) => !SAYWORDS.has(t)).join(' ');
+      const again = parseOwner(stripped, { workers, noRetask: true });
+      if (again.intent === 'new_task' && again.worker) return { ...again, raw };
+    }
   }
   if (relay && amount === null && !items && (worker || newWorkerName(tokens, workers, null))) {
     if (!worker) return { ...base, intent: 'relay', worker: null, newWorker: newWorkerName(tokens, workers, null), message: relay, due: timeOutside(norm, relay), confidence: 0.8 };

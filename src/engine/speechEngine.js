@@ -75,7 +75,7 @@ const DEVA_WORDS = {
   jawab: 'जवाब', de: 'दे', raha: 'रहा', rahi: 'रही', aap: 'आप', call: 'कॉल', kariye: 'करिए', karo: 'करो', dekh: 'देख', jao: 'जाओ',
   peti: 'पेटी', carton: 'कार्टन', packet: 'पैकेट', order: 'ऑर्डर', payment: 'पेमेंट', bill: 'बिल', site: 'साइट', gaadi: 'गाड़ी',
   traffic: 'ट्रैफिक', pahunch: 'पहुँच', jaunga: 'जाऊँगा', sirf: 'सिर्फ', aadha: 'आधा', kuch: 'कुछ', sunai: 'सुनाई',
-  button: 'बटन', namaste: 'नमस्ते', suprabhat: 'सुप्रभात', shubh: 'शुभ', sandhya: 'संध्या', ram: 'राम', bhejun: 'भेजूँ', lene: 'लेने', doon: 'दूँ',
+  button: 'बटन', sambhalta: 'संभालता', karigaron: 'कारीगरों', haazir: 'हाज़िर', hamesha: 'हमेशा', sunaunga: 'सुनाऊँगा', dilana: 'दिलाना', namaste: 'नमस्ते', suprabhat: 'सुप्रभात', shubh: 'शुभ', sandhya: 'संध्या', ram: 'राम', bhejun: 'भेजूँ', lene: 'लेने', doon: 'दूँ',
   karwana: 'करवाना', kaafi: 'काफ़ी', itna: 'इतना', chal: 'चल', rahe: 'रहे', aapke: 'आपके', dete: 'देते', hain: 'हैं', chahein: 'चाहें', bhai: 'भाई', achha: 'अच्छा', zaroor: 'ज़रूर', pakka: 'पक्का', maaf: 'माफ़', kijiye: 'कीजिए', paaya: 'पाया', thoda: 'थोड़ा',
   rehne: 'रहने', chaliye: 'चलिए', pahuncha: 'पहुँचा', di: 'दी', khabar: 'ख़बर', wahi: 'वही', batayenge: 'बताएँगे', aage: 'आगे', dhyan: 'ध्यान',
   aana: 'आना', aaram: 'आराम', badhiya: 'बढ़िया', atka: 'अटका', batao: 'बताओ', likh: 'लिख', saaf: 'साफ़', baaki: 'बाकी', sunaunga: 'सुनाऊँगा',
