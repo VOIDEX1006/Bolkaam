@@ -7,6 +7,7 @@ export function useVoice(onFinal, { disabled = false } = {}) {
   const [live, setLive] = useState('');
   const [error, setError] = useState('');
   const [elapsed, setElapsed] = useState(0);
+  const [activity, setActivity] = useState({ sound: false, speech: false, pulse: 0 });
   const finalRef = useRef(onFinal);
   const stateRef = useRef('idle');                 // read in handlers: never stale
   const pttRef = useRef(null);
@@ -20,6 +21,7 @@ export function useVoice(onFinal, { disabled = false } = {}) {
       onFinal: (r) => { setLive(''); finalRef.current?.(r); },
       onError: (_, msg) => { setLive(''); if (msg) setError(msg); },
       onState: (s) => { stateRef.current = s; setState(s); },
+      onActivity: (a) => setActivity(a),
     });
     return () => pttRef.current?.abort();
   }, []);
@@ -57,5 +59,5 @@ export function useVoice(onFinal, { disabled = false } = {}) {
     },
   };
 
-  return { state, live, error, elapsed, handlers, supported: pttRef.current?.supported !== false };
+  return { state, live, error, elapsed, activity, handlers, supported: pttRef.current?.supported !== false };
 }

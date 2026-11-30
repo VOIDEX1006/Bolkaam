@@ -503,3 +503,35 @@ test('human: help, thanks and a bare "kaam" get proper replies', () => {
   assert.match(o('dhanyawad'), /koi baat nahi/i);
   assert.match(o('kaam'), /^Ji boliye/);
 });
+
+test('BUG-001: explicit spoken time takes priority, otherwise device local time, or empty if unavailable', () => {
+  const localNow = new Date('2026-11-30T14:21:00+05:30').getTime();
+
+  // Test A: explicit spoken time ("aaj dopahar 3 baje" -> 3:00 PM)
+  let sA = createInitialState();
+  sA = taskReducer(sA, { type: ACTIONS.OWNER_UTTERANCE, text: 'Raju ki gaadi aaj dopahar 3 baje aayegi.', now: localNow });
+  sA = taskReducer(sA, { type: ACTIONS.OWNER_UTTERANCE, text: 'haan', now: localNow });
+  const dueA = new Date(sA.tasks[0].due);
+  assert.equal(dueA.getHours(), 15);
+  assert.equal(dueA.getMinutes(), 0);
+
+  // Test B: no time mentioned -> exact device local time (2:21 PM)
+  let sB = createInitialState();
+  sB = taskReducer(sB, { type: ACTIONS.OWNER_UTTERANCE, text: 'Raju ki gaadi le aao.', now: localNow });
+  sB = taskReducer(sB, { type: ACTIONS.OWNER_UTTERANCE, text: 'haan', now: localNow });
+  assert.equal(sB.tasks[0].due, localNow);
+
+  // Test C: unavailable / invalid local time -> empty (null), never invented
+  let sC = createInitialState();
+  sC = taskReducer(sC, { type: ACTIONS.OWNER_UTTERANCE, text: 'Raju ki gaadi le aao.', now: null });
+  sC = taskReducer(sC, { type: ACTIONS.OWNER_UTTERANCE, text: 'haan', now: null });
+  assert.equal(sC.tasks[0].due, null);
+
+  // Test D: different explicit spoken time ("shaam 5 baje") overrides local time
+  let sD = createInitialState();
+  sD = taskReducer(sD, { type: ACTIONS.OWNER_UTTERANCE, text: 'Raju ki gaadi shaam 5 baje le aao.', now: localNow });
+  sD = taskReducer(sD, { type: ACTIONS.OWNER_UTTERANCE, text: 'haan', now: localNow });
+  const dueD = new Date(sD.tasks[0].due);
+  assert.equal(dueD.getHours(), 17);
+  assert.equal(dueD.getMinutes(), 0);
+});

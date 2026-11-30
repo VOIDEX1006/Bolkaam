@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import VoiceNote from './VoiceNote.jsx';
+import MicWaveform from './MicWaveform.jsx';
 import { useVoice } from '../useVoice.js';
 
 const time = (ms) => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
@@ -71,10 +72,13 @@ export default function Phone({ owner, label, messages, onSend, speakingId, busy
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm-9 3h2v2h-2V8Zm0 3h2v2h-2v-2ZM8 8h2v2H8V8Zm0 3h2v2H8v-2Zm-1 2H5v-2h2v2Zm0-3H5V8h2v2Zm9 7H8v-2h8v2Zm0-4h-2v-2h2v2Zm0-3h-2V8h2v2Zm3 3h-2v-2h2v2Zm0-3h-2V8h2v2Z"/></svg>
             </button>
             <div className="wa-voicecenter">
-              <button type="button" className={`wa-bigmic ${recording ? 'wa-mic-on' : ''}`} disabled={busy}
-                aria-label="Mic dabakar boliye" {...voice.handlers}>
-                <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
-              </button>
+              <div className="wa-micwrap">
+                {recording && <MicWaveform active={recording} activity={voice.activity} />}
+                <button type="button" className={`wa-bigmic ${recording ? 'wa-mic-on' : ''}`} disabled={busy}
+                  aria-label="Mic dabakar boliye" {...voice.handlers}>
+                  <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+                </button>
+              </div>
               <span className="wa-voicehint" aria-live="polite">
                 {recording ? `Sun raha hai… 0:${String(voice.elapsed).padStart(2, '0')}  chhodiye to bhejega`
                   : busy ? 'BolKaam bol raha hai…' : 'Dabakar boliye, ya ek baar dabaiye'}

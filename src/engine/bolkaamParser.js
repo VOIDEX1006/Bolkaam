@@ -58,7 +58,7 @@ const QTY_UNITS = new Set(normList(['bori', 'बोरी', 'bag', 'bags', 'cart
   'kilo', 'kg', 'किलो', 'piece', 'pcs', 'pc', 'dabba', 'डब्बा', 'box', 'litre', 'liter', 'लीटर', 'ton', 'टन', 'quintal', 'क्विंटल', 'trolley', 'ट्रॉली']));
 const NUM_CONTEXT = new Set([...TIME_WORDS, ...MONEY_AFTER, ...QTY_UNITS]);
 
-const CORRECTION = normList(['nahi', 'nahin', 'nhi', 'नहीं', 'नही', 'galat', 'गलत', 'matlab', 'मतलब', 'sorry', 'actually', 'balki', 'बल्कि']);
+const CORRECTION = normList(['nahi', 'nahin', 'nhi', 'नहीं', 'नही', 'galat', 'गलत', 'matlab', 'मतलब', 'sorry', 'सॉरी', 'सोरी', 'actually', 'balki', 'बल्कि']);
 const YES = new Set(normList(['haan', 'han', 'ha', 'haa', 'haanji', 'हां', 'हाँ', 'हा', 'sahi', 'सही', 'theek', 'thik', 'ठीक',
   'ok', 'okay', 'okk', 'confirm', 'yes', 'bilkul', 'बिल्कुल', 'बिलकुल', 'done']));
 const NO = new Set(normList(['nahi', 'nahin', 'nhi', 'no', 'नहीं', 'नही', 'cancel', 'रद्द', 'mat', 'मत', 'galat', 'गलत']));
@@ -611,4 +611,73 @@ export function dueToText(due) {
   const h12 = due.hour % 12 === 0 ? 12 : due.hour % 12;
   const part = due.hour < 4 ? 'raat' : due.hour < 12 ? 'subah' : due.hour < 16 ? 'dopahar' : due.hour < 20 ? 'shaam' : 'raat';
   return `${day} ${part} ${h12}${due.minute ? ':' + String(due.minute).padStart(2, '0') : ''} baje`;
+}
+
+// ───────────────────────── live transcript & self-correction ─────────────────────────
+/** Merge two transcript segments without duplicating overlapping boundary words. */
+export function mergeSegments(prev = '', next = '') {
+  const a = String(prev).trim();
+  const b = String(next).trim();
+  if (!a) return b;
+  if (!b) return a;
+  const wa = a.split(/\s+/);
+  const wb = b.split(/\s+/);
+  const maxOverlap = Math.min(4, wa.length, wb.length);
+  for (let k = maxOverlap; k >= 1; k--) {
+    const tail = wa.slice(-k).map((w) => normalize(w)).join(' ');
+    const head = wb.slice(0, k).map((w) => normalize(w)).join(' ');
+    if (tail && tail === head) {
+      return [...wa, ...wb.slice(k)].join(' ');
+    }
+  }
+  return `${a} ${b}`;
+}
+
+const CORRECTION_RE = /(?:^|[\s,])((?:अरे\s+नहीं|नहीं\s+नहीं|मेरा\s+मतलब|arey?\s+nahi|nahi\s+nahi|mera\s+matlab|नहीं|नही|सॉरी|सोरी|मतलब|गलत|बल्कि|nahi|nahin|nhi|sorry|matlab|galat|actually|balki)(?:\s*[,।]?\s*(?:नहीं|नही|सॉरी|सोरी|मतलब|गलत|nahi|nahin|sorry|matlab|galat))*)(?=[\s,]|$)/iu;
+
+/**
+ * Apply WhisperFlow-style Hindi/Hinglish self-corrections to a live or final transcript.
+ * Replaces only the superseded amount/time phrase when followed by a correction marker + new value.
+ */
+export function applySelfCorrections(text = '') {
+  let current = String(text).trim();
+  if (!current) return '';
+
+  for (let pass = 0; pass < 5; pass++) {
+    const m = CORRECTION_RE.exec(current);
+    if (!m) break;
+
+    const matchStart = m.index;
+    const matchEnd = matchStart + m[0].length;
+    const leftRaw = current.slice(0, matchStart).replace(/[,\s]+$/, '').trim();
+    const rightRaw = current.slice(matchEnd).replace(/^[,\s]+/, '').trim();
+    if (!leftRaw || !rightRaw) break;
+
+    const leftTokens = tokenize(normalize(leftRaw));
+    const rightTokens = tokenize(normalize(rightRaw));
+    const leftNums = findNumbers(leftTokens);
+    const rightNums = findNumbers(rightTokens);
+    if (!leftNums.length || !rightNums.length) break;
+
+    const rightHasTime = rightNums.some((n) => n.kind === 'time');
+    const leftTimes = leftNums.filter((n) => n.kind === 'time');
+    const target = rightHasTime && leftTimes.length
+      ? leftTimes[leftTimes.length - 1]
+      : leftNums[leftNums.length - 1];
+
+    // Map normalized token index back to raw words in leftRaw (excluding standalone commas)
+    const rawWords = leftRaw.split(/\s+/).filter(Boolean);
+    let prefixWords = [];
+    let normCount = 0;
+    for (let i = 0; i < rawWords.length; i++) {
+      const wordToks = tokenize(normalize(rawWords[i]));
+      if (normCount >= target.start) break;
+      prefixWords.push(rawWords[i]);
+      normCount += wordToks.length;
+    }
+    const prefix = prefixWords.join(' ').replace(/[,\s]+$/, '').trim();
+    current = prefix ? `${prefix} ${rightRaw}` : rightRaw;
+  }
+
+  return current.replace(/\s+/g, ' ').trim();
 }

@@ -2,7 +2,9 @@ import { formatINR } from '../engine/bolkaamParser.js';
 import { selectSummary } from '../state/taskReducer.js';
 
 const when = (ms) => {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '';
   const d = new Date(ms), today = new Date();
+  if (Number.isNaN(d.getTime())) return '';
   const h = d.getHours() % 12 || 12, mm = d.getMinutes();
   const t = `${h}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${d.getHours() < 12 ? 'am' : 'pm'}`;
   const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(today).setHours(0, 0, 0, 0)) / 864e5);

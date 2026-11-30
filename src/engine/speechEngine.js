@@ -8,6 +8,8 @@
 //  • if the browser ends without a "final" result, we use the last interim (saves failed takes)
 //  • voices are pre-loaded at startup; speak() cancels any queued audio first
 
+import { applySelfCorrections, mergeSegments } from './bolkaamParser.js';
+
 const W = typeof window !== 'undefined' ? window : undefined;
 const Recognition = W && (W.SpeechRecognition || W.webkitSpeechRecognition);
 const synth = W && W.speechSynthesis;
@@ -185,76 +187,160 @@ export const stopSpeaking = () => { try { synth?.cancel(); } catch { /* ignore *
  * Every recording is its own session. A session's timers and late browser events can never
  * touch the next session (that was the "works 3-4 times, then 'sunai nahi diya'" bug).
  */
-export function createPushToTalk({ lang = 'hi-IN', onInterim, onFinal, onError, onState } = {}) {
+export function createPushToTalk({ lang = 'hi-IN', onInterim, onFinal, onError, onState, onActivity } = {}) {
   if (!Recognition) {
     return { supported: false, start: () => onError?.('unsupported', ERROR_TEXT.unsupported), stop() {}, abort() {}, get listening() { return false; } };
   }
+  const MAX_EMPTY_RESTARTS = 6;
   let sid = 0, current = null, listening = false;
+
+  function clearRecHandlers(r) {
+    if (!r) return;
+    r.onresult = r.onerror = r.onend = r.onstart = null;
+    r.onsoundstart = r.onsoundend = r.onspeechstart = r.onspeechend = null;
+  }
 
   function retire(sess) {
     if (!sess) return;
     sess.dead = true;
     clearTimeout(sess.guard);
-    const r = sess.rec;
-    r.onresult = r.onerror = r.onend = r.onstart = null;   // late events from an old session are ignored
-    try { r.abort(); } catch { /* ignore */ }
+    clearTimeout(sess.restartTimer);
+    clearRecHandlers(sess.rec);
+    try { sess.rec?.abort(); } catch { /* ignore */ }
   }
 
   function start() {
+    if (current && !current.dead && !current.delivered && !current.releaseAt && listening) return;
     // a released recording still waiting for its final text is delivered now, never dropped
-    if (current && current.releaseAt && !current.delivered && !current.dead) current.finish(current.lastInterim);
+    if (current && current.releaseAt && !current.delivered && !current.dead) {
+      current.finish(mergeSegments(current.committed, current.currentChunk), current.lastConfidence);
+    }
     retire(current);
     stopSpeaking();
-    const sess = { id: ++sid, rec: new Recognition(), lastInterim: '', delivered: false, releaseAt: 0, guard: null, dead: false };
+    const sess = {
+      id: ++sid, rec: null, committed: '', currentChunk: '', lastInterim: '', lastConfidence: 0,
+      delivered: false, releaseAt: 0, guard: null, restartTimer: null, dead: false, fatalError: false,
+      emptyRestarts: 0, sound: false, speech: false,
+    };
     current = sess;
-    const r = sess.rec;
-    r.lang = lang; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
 
     const finish = (transcript, confidence = 0) => {
       if (sess.delivered || sess.dead) return;
-      sess.delivered = true; clearTimeout(sess.guard);
-      listening = false; onState?.('idle');
-      const text = (transcript || '').trim();
-      if (!text) { onError?.('no-speech', ERROR_TEXT['no-speech']); return; }
-      onFinal?.({ transcript: text, confidence, latencyMs: sess.releaseAt ? Math.round(now() - sess.releaseAt) : 0 });
+      sess.delivered = true;
+      clearTimeout(sess.guard);
+      clearTimeout(sess.restartTimer);
+      clearRecHandlers(sess.rec);
+      listening = false;
+      onState?.('idle');
+      onActivity?.({ sound: false, speech: false, pulse: 0 });
+      const cleaned = applySelfCorrections((transcript || '').trim());
+      if (!cleaned) { onError?.('no-speech', ERROR_TEXT['no-speech']); return; }
+      onFinal?.({ transcript: cleaned, confidence, latencyMs: sess.releaseAt ? Math.round(now() - sess.releaseAt) : 0 });
     };
     sess.finish = finish;
 
-    r.onresult = (e) => {
-      let finalText = '', interim = '', conf = 0;
-      for (let i = 0; i < e.results.length; i++) {
-        const res = e.results[i];
-        if (res.isFinal) { finalText += res[0].transcript + ' '; conf = res[0].confidence; } else interim += res[0].transcript;
-      }
-      sess.lastInterim = (finalText + interim).trim();
-      onInterim?.(sess.lastInterim);
-      if (sess.releaseAt && finalText && !interim) finish(finalText, conf);
-    };
-    r.onerror = (e) => {
-      if (sess.delivered || e.error === 'aborted') return;
-      if (e.error === 'no-speech' && sess.lastInterim) return;
-      sess.delivered = true; clearTimeout(sess.guard);
-      listening = false; onState?.('idle');
-      onError?.(e.error, ERROR_TEXT[e.error] ?? ERROR_TEXT.timeout);
-    };
-    r.onend = () => { if (!sess.delivered) finish(sess.lastInterim); };
+    const attachAndStart = () => {
+      if (sess.dead || sess.delivered || sess.fatalError) return;
+      const r = new Recognition();
+      sess.rec = r;
+      r.lang = lang; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
 
-    try { r.start(); listening = true; onState?.('listening'); }
-    catch { sess.delivered = true; listening = false; onState?.('idle'); onError?.('not-allowed', ERROR_TEXT['not-allowed']); }
+      r.onsoundstart = () => { if (!sess.dead) { sess.sound = true; onActivity?.({ sound: true, speech: sess.speech, pulse: 0 }); } };
+      r.onsoundend = () => { if (!sess.dead) { sess.sound = false; onActivity?.({ sound: false, speech: sess.speech, pulse: 0 }); } };
+      r.onspeechstart = () => { if (!sess.dead) { sess.speech = true; onActivity?.({ sound: true, speech: true, pulse: Date.now() }); } };
+      r.onspeechend = () => { if (!sess.dead) { sess.speech = false; onActivity?.({ sound: sess.sound, speech: false, pulse: 0 }); } };
+
+      r.onresult = (e) => {
+        if (sess.dead || sess.delivered) return;
+        let finalText = '', interim = '', conf = 0;
+        for (let i = 0; i < e.results.length; i++) {
+          const res = e.results[i];
+          if (res.isFinal) { finalText += res[0].transcript + ' '; conf = res[0].confidence; } else interim += res[0].transcript;
+        }
+        sess.currentChunk = (finalText + interim).trim();
+        if (conf) sess.lastConfidence = conf;
+        if (sess.currentChunk) sess.emptyRestarts = 0;
+        const combined = mergeSegments(sess.committed, sess.currentChunk);
+        sess.lastInterim = combined;
+        onInterim?.(applySelfCorrections(combined));
+        onActivity?.({ sound: true, speech: true, pulse: Date.now() });
+        if (sess.releaseAt && finalText && !interim) finish(combined, sess.lastConfidence);
+      };
+      r.onerror = (e) => {
+        if (sess.delivered || sess.dead || e.error === 'aborted') return;
+        if (e.error === 'no-speech' && (!sess.releaseAt || sess.lastInterim)) return;
+        sess.fatalError = true;
+        sess.delivered = true;
+        clearTimeout(sess.guard);
+        clearTimeout(sess.restartTimer);
+        listening = false;
+        onState?.('idle');
+        onActivity?.({ sound: false, speech: false, pulse: 0 });
+        onError?.(e.error, ERROR_TEXT[e.error] ?? ERROR_TEXT.timeout);
+      };
+      r.onend = () => {
+        if (sess.delivered || sess.dead || sess.fatalError) return;
+        const hadChunk = !!sess.currentChunk;
+        sess.committed = mergeSegments(sess.committed, sess.currentChunk);
+        sess.currentChunk = '';
+        sess.lastInterim = sess.committed;
+        if (sess.releaseAt) {
+          finish(sess.committed, sess.lastConfidence);
+          return;
+        }
+        sess.emptyRestarts = hadChunk ? 0 : sess.emptyRestarts + 1;
+        if (sess.emptyRestarts > MAX_EMPTY_RESTARTS) {
+          finish(sess.committed, sess.lastConfidence);
+          return;
+        }
+        clearRecHandlers(r);
+        sess.restartTimer = setTimeout(() => {
+          if (!sess.dead && !sess.delivered && !sess.releaseAt && !sess.fatalError) attachAndStart();
+        }, 80);
+      };
+
+      try {
+        r.start();
+        if (!listening) { listening = true; onState?.('listening'); }
+      } catch {
+        sess.fatalError = true;
+        sess.delivered = true;
+        listening = false;
+        onState?.('idle');
+        onActivity?.({ sound: false, speech: false, pulse: 0 });
+        onError?.('not-allowed', ERROR_TEXT['not-allowed']);
+      }
+    };
+
+    attachAndStart();
   }
 
   function stop() {
     const sess = current;
     if (!sess || sess.delivered || sess.releaseAt) return;
     sess.releaseAt = now();
+    clearTimeout(sess.restartTimer);
     onState?.('processing');
-    try { sess.rec.stop(); } catch { /* ignore */ }
-    sess.guard = setTimeout(() => { if (sess.dead) return; try { sess.rec.abort(); } catch { /* ignore */ } sess.finish(sess.lastInterim); }, 1800);
+    onActivity?.({ sound: false, speech: false, pulse: 0 });
+    try { sess.rec?.stop(); } catch { /* ignore */ }
+    sess.guard = setTimeout(() => {
+      if (sess.dead) return;
+      try { sess.rec?.abort(); } catch { /* ignore */ }
+      sess.finish(mergeSegments(sess.committed, sess.currentChunk), sess.lastConfidence);
+    }, 1800);
   }
 
   return {
     supported: true, start, stop,
-    abort: () => { if (current) { current.delivered = true; retire(current); listening = false; onState?.('idle'); } },
+    abort: () => {
+      if (current) {
+        current.delivered = true;
+        retire(current);
+        listening = false;
+        onState?.('idle');
+        onActivity?.({ sound: false, speech: false, pulse: 0 });
+      }
+    },
     get listening() { return listening; },
   };
 }
